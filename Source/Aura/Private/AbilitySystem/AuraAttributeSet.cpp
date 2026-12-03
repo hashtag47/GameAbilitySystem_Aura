@@ -5,9 +5,9 @@
 #include "Net/UnrealNetwork.h"
 
 UAuraAttributeSet::UAuraAttributeSet() {
-	InitHealth(100.f);
+	InitHealth(60.f);
 	InitMaxHealth(120.f);
-	InitMana(60.f);
+	InitMana(40.f);
 	InitMaxMana(80.f);
 }
 
