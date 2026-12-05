@@ -1,5 +1,14 @@
 [
   {
+    "id": "1796489321_7074c52d",
+    "rel_path": "NOTE.md",
+    "sha256": "7074c52dde47d14f635ddd4360b17fe0be5c5ff9f17cbee5e1134066ec2623c3",
+    "size": 34277,
+    "created_at": 1796489321,
+    "label": "Auto-save snapshot",
+    "device": "ANALOG"
+  },
+  {
     "id": "1796332779_9bde4915",
     "rel_path": "NOTE.md",
     "sha256": "9bde4915e873c6fd7d22e39d4036394a6c940b5b47b05eff9b4600b8d92d70f7",
