@@ -1,43 +1,43 @@
 - GAS Implementation Pipeline
 ### **Section 1 :** 
   #### - CharacterBaseClass (Abstract)
-    1. Removed InputComponent and BeginPlay
-    2.  Added TObjectPtr to USkeletalMeshComponent to the Weapon
-    3.  SetupAttachment to Character Mesh to the Socket WeaponHandSocket
+1. Removed InputComponent and BeginPlay
+2.  Added TObjectPtr to USkeletalMeshComponent to the Weapon
+3.  SetupAttachment to Character Mesh to the Socket WeaponHandSocket
 
   #### -  Character and Enemy Inherited from CharacterBase Class
-    1. Stored in Blueprints folder in UE
-    2.  Character with BP_Character_Name and ABP_Character_Name
-    3.  Set State Machine and EventGraph in ABP
-    4.  Set Slot as Montage for State Machine
-    5.  Set EventBlueprintInitializeAnimation and EventBlueprintUpdateAnimation
-    6.  Enemy Inherited from Animation Template ABP
-    7.  ABP_Enemy Use Blendspace Player Connecting to Output Animation Pose
+1. Stored in Blueprints folder in UE
+2.  Character with BP_Character_Name and ABP_Character_Name
+3.  Set State Machine and EventGraph in ABP
+4.  Set Slot as Montage for State Machine
+5.  Set EventBlueprintInitializeAnimation and EventBlueprintUpdateAnimation
+6.  Enemy Inherited from Animation Template ABP
+7.  ABP_Enemy Use Blendspace Player Connecting to Output Animation Pose
 
   #### -  PlayerController Setup
-    1. Added PlayerController Inherited from PlayerController Class
-    2. Added Constructor to the PlayerController
-    3. Added BeginPlay and SetupInputComponent
-    4. Added UInputMappingContext and UInputAction to the property
-    5. Added Move(const FInputActionValue& InputActionValue) function as the Callback 
-    6. Attached to UEnhancedInputLocalPlayerSubsystem to BeginPlay and AddMappingContext to Current Context
-    7. Attached Cursor settings to BeginPlay with FInputModeGameAndUI
-    8. BindAction via EnhancedInputComponent from InputComponent
-    9. Set Callback function with AddMovementInput()
+1. Added PlayerController Inherited from PlayerController Class
+2. Added Constructor to the PlayerController
+3. Added BeginPlay and SetupInputComponent
+4. Added UInputMappingContext and UInputAction to the property
+5. Added Move(const FInputActionValue& InputActionValue) function as the Callback 
+6. Attached to UEnhancedInputLocalPlayerSubsystem to BeginPlay and AddMappingContext to Current Context
+7. Attached Cursor settings to BeginPlay with FInputModeGameAndUI
+8. BindAction via EnhancedInputComponent from InputComponent
+9. Set Callback function with AddMovementInput()
 
    ####  - GameMode Setup
-    1. Inherited from GameModeBase
-    2. Created BP_GameMode and Set Current Game Mode to it
-    3. Set Default Pawn Character as the Main Character
-    4. Set the UCameraComponent and USpringArmComponent to the Character
+1. Inherited from GameModeBase
+2. Created BP_GameMode and Set Current Game Mode to it
+3. Set Default Pawn Character as the Main Character
+ 4. Set the UCameraComponent and USpringArmComponent to the Character
 
    ####  - Enemy Interface
-    1. CursorTrace created in PlayerController
-    2. CursorHit returns FHitResult
-    3. Interactive GetHitResultUnderCursor(ECC_Visibility, false, CursorHit)
-    4. Created EnemyInterface in Interaction Folder
-    5. When Cursor Interactive with the Enemy Actors, applies Highlight and UnHighlight
-    6. Enemy Actors implemented from EnemyInterface (Abstract in default)
+1. CursorTrace created in PlayerController
+2. CursorHit returns FHitResult
+3. Interactive GetHitResultUnderCursor(ECC_Visibility, false, CursorHit)
+4. Created EnemyInterface in Interaction Folder
+5. When Cursor Interactive with the Enemy Actors, applies Highlight and UnHighlight
+6. Enemy Actors implemented from EnemyInterface (Abstract in default)
      
    ####   - Post-Process Highlight
     1. Create BP_EnemyBase in Character folder and set BP_EnemyX Class Setting inherited from BP_EnemyBase
@@ -389,4 +389,51 @@ And also remember each part doesn't know the other parts, they just need to be a
    2. For that GE_CrystalHeal we set a bunch of properties along with Has Duration, then because we want to actually add one attribute to the gameplay effect that has a duration, so we need to go back to the C++ Code
    3.  For the AuraEffectActor Class, we've already got one TSubclassOf<UGameplayEffect> InstantGameplayEffectClass, now we want to add the DurationGameplayEffectClass as well
    4.  Then go back to Unreal Editor, we created BP_HealthCrystal and applied GE_HealthCrystal to it
-5. 
+
+   #### - Periodic Gameplay Effects
+    1. Period only have effects when it set to Has Duration or Infinite
+    2. How to calculate the final value with the Period selected, the final value should be Modifier Magnitude Base Scalable Float Magnitude + (Duration Scalable Float Magnitude / Period), if Duration is 2 seconds, Period is 0.1 (10 times per seconds, 1 --> 0.1 ), and modifier float magnitude is 1.0, then the final value should be 1 + (2 / 0.1) + Base
+    3. But because the attribute binds to the delegates and they are registered with the ability system so if use this method to control the smooth transition of Health display is really bad
+    4. Execute Periodic Effect on Application controls if modifier float magnitude should be calculated at the first time or not. If unchecked: (2/ 0.1) + Base, it depends on whether you want this gameplay effect is applied instantly or do you want to wait for a whole period
+    
+   ####  - Effect Stacking
+1.  If we set to Has Duration then We could also set the Stacking
+2. If we choose Aggregate by Source, if we choose Stack Limit Count as 2, then From the Source we apply 2 gameplay effects to the Target, [Source Stack Stack], but now if we want to apply the third gameplay effect to the same Target from the same source, it will fail, because our setting is set to Aggregate by Source with limitation of 2. Each source keeps count for the stacks under this context
+3. If we choose Aggregate by Target, if we still choose Stack Limit Count as 2, then each target keeps count for the stacks under this context, that means even if we switch to different sources and try to apply the gameplay effects on the same target, it will fail if excessing Stack Limit Count
+4. But all these stack limit count will processed only once we start having ability system components as the source, we should start being able to test that out
+5. If we choose Never Refresh to Stack Period Reset Policy, then the duration won't reset, it might cost some lose when adding the value
+6. If we choose Remove Single Stack and Refresh Duration from Stack Expiration Policy, as long as we have spare crystals to collect our value will keep growing
+**Period 0.1 means the effect fires (ticks) every 0.1 seconds.**
+**Execute Periodic Effect on Application unchecked means there's no tick at time 0. The first tick is at 0.1s.**
+**Ticks happen at 0.1, 0.2, 0.3 … 1.0, which is 10 ticks × +1 = +10 Mana.**
+7. Think of it like this: no period = "you're stronger for a while"; with a period = "drink a potion slowly, sip by sip".
+8. The last tick (at 1.0s) lands at exactly the same moment the duration ends. GAS tries to handle this and fire that final tick. But timers depend on frame timing and floating-point precision, so occasionally one tick gets lost. If you need an exact amount, a common trick is to make the duration slightly longer than the ticks need (e.g., 1.05).
+9. No Stacking: each crystal runs its own copy, with its own timer and its own ticks.
+    Aggregate (by Target/Source): there's only one copy, with a Stack Count. Each tick gives magnitude × stack count. With 2 stacks, every tick is +2 instead of +1.
+    So stacking changes the math from "many small timers" to "one timer with a multiplier".
+    
+    **Aggregate by Target, Stack Limit 2, Duration Refresh = Refresh on Successful Application**
+    0.0–0.5s: stack = 1 → 5 ticks × 1 = +5
+    At 0.5s, B adds a stack (count = 2) and resets the timer, so the effect now ends at 1.5s
+    0.6–1.5s: 10 ticks × 2 = +20
+    Total: +25
+    
+**Same, but Duration Refresh = Never Refresh**
+    0.0–0.5s: +5
+    B makes the count 2, but the effect still ends at 1.0s
+    0.6–1.0s: 5 ticks × 2 = +10
+    Total: +15
+    
+**Stack Limit 1 (with Refresh on Successful Application)**
+ B can't add a stack (it's full), but it refreshes the timer
+    5 ticks × 1, then 10 ticks × 1
+    Total: +15, ending at 1.5s
+    This is the classic "picking up another one just extends the buff" behaviour. If you also tick Deny Overflow Application, B does nothing at all: the total is +10, ending at 1.0s.
+    
+**Stack Expiration = Remove Single Stack and Refresh Duration (limit 2, refresh on)**
+Same as the +25 case until 1.5s. Then, instead of everything ending, one stack is removed and the timer restarts.
+    1.6–2.5s: 10 ticks × 1 = +10
+    Total: +35. The stacks wear off one at a time.
+    
+#### - Infinite Gameplay Effects
+1. 

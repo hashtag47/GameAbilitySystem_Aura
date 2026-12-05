@@ -1,0 +1,410 @@
+- GAS Implementation Pipeline
+### **Section 1 :** 
+  #### - CharacterBaseClass (Abstract)
+1. Removed InputComponent and BeginPlay
+2.  Added TObjectPtr to USkeletalMeshComponent to the Weapon
+3.  SetupAttachment to Character Mesh to the Socket WeaponHandSocket
+
+  #### -  Character and Enemy Inherited from CharacterBase Class
+    1. Stored in Blueprints folder in UE
+    2.  Character with BP_Character_Name and ABP_Character_Name
+    3.  Set State Machine and EventGraph in ABP
+    4.  Set Slot as Montage for State Machine
+    5.  Set EventBlueprintInitializeAnimation and EventBlueprintUpdateAnimation
+    6.  Enemy Inherited from Animation Template ABP
+    7.  ABP_Enemy Use Blendspace Player Connecting to Output Animation Pose
+
+  #### -  PlayerController Setup
+    1. Added PlayerController Inherited from PlayerController Class
+    2. Added Constructor to the PlayerController
+    3. Added BeginPlay and SetupInputComponent
+    4. Added UInputMappingContext and UInputAction to the property
+    5. Added Move(const FInputActionValue& InputActionValue) function as the Callback 
+    6. Attached to UEnhancedInputLocalPlayerSubsystem to BeginPlay and AddMappingContext to Current Context
+    7. Attached Cursor settings to BeginPlay with FInputModeGameAndUI
+    8. BindAction via EnhancedInputComponent from InputComponent
+    9. Set Callback function with AddMovementInput()
+
+   ####  - GameMode Setup
+    1. Inherited from GameModeBase
+    2. Created BP_GameMode and Set Current Game Mode to it
+    3. Set Default Pawn Character as the Main Character
+    4. Set the UCameraComponent and USpringArmComponent to the Character
+
+   ####  - Enemy Interface
+    1. CursorTrace created in PlayerController
+    2. CursorHit returns FHitResult
+    3. Interactive GetHitResultUnderCursor(ECC_Visibility, false, CursorHit)
+    4. Created EnemyInterface in Interaction Folder
+    5. When Cursor Interactive with the Enemy Actors, applies Highlight and UnHighlight
+    6. Enemy Actors implemented from EnemyInterface (Abstract in default)
+     
+   ####   - Post-Process Highlight
+    1. Create BP_EnemyBase in Character folder and set BP_EnemyX Class Setting inherited from BP_EnemyBase
+    2. Add Post Process Volume into the Scene and search for infinite to Set the infinite extended bounds
+    3. Find custom depth setting in Project Settings
+    4. Check Custom Depth-Stencil Pass with Enabled with Stencil
+    5. Select Post Process Volumn object and add PP_Effect into the Post Process Materials array
+    6. Set HighlightActor() and UnhighlightActor() in Enemy class
+    7. GetMesh() -> SetRenderCustomDepth() / GetMesh() -> SetCustomDepthStencilValue()
+    8. Do remember our design pattern which CharacterBase has USkeletalMeshComponent for Weapon
+
+### **Section 2 :**
+#### -  Gameplay Ability System in General
+    1. Ability System Component
+    2. Attribute Set
+    3. Gameplay Ability
+    4. Ability Task
+    5. Gameplay Effect
+    6. Gameplay Cue
+    7. Gameplay Tag
+    8. For this project, Enemy Character will be directly link to Ability System Component and Attribute Set
+    9. For this project, Player Controlled Character will use Player State as the coordinator
+    10. Player State / Ability System Component / Attribute Set
+
+#### - Player State Class
+    1. Create C++ Class for Player State Class
+    2. Set NetUpdateFrequency to 100.f, Lyra and Fornite follows this
+    3. Create BP_PlayerState and set Player State from GameMode to BP_PlayerState
+      
+  #### - Ability System Component and Attribute Set
+    1. ASC is the plug-in in Unreal Engine, search for Gameplay Ability
+    2. Create C++ Class Inherited from AbilitySystemComponent
+    3. Create C++ Class Inherited from AttributeSet
+    4. PrivateDependencyModuleNames.AddRange(new string[] { "GameplayAbilities", "GameplayTags", "GameplayTasks" });       
+
+#### - GAS in Multiplayer
+    1. Server ------ Client
+    2. Dedicated Server (No human player / No rendering to a screen)
+    3. Listen Server (Is a human player / Host has the advantage - no Lag)
+    4. Server is the Authority ("Correct" version of the game, do "important" things on the server)
+    5. Game Mode only exists on Server
+    6. Controllers exist on both Server and Clients, but PC_x could only exists on itself
+    7. Player State for each player all exists on the Server and also on the Clients
+    8. HUD and Widgets only exists on the Clients, each client only has own HUD and widgets
+    9. Replication only works one way from Server to Client with replicated variables
+    10. Remote procedure calls
+
+#### - Constructing the ASC and AS
+    1. CharacterBase Class stores two pointers of AbilitySystemComponent and AttributeSet
+    2. Initialize two pointers in the AuraPlayerState Class and AuraEnemy Constructor, ASC should be SetIsReplcated(true)
+    3. CharacterBase Class implements from IAbilitySystemInterface
+    4. PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput",**"GameplayAbilities"** });
+    5. Remove GameplayAbilities from Private Dependency
+    6. CharacterBase Class overrides virtual UAbilitySystemComponent* GetAbilitySystemComponent() const = 0; from IAbilitySystemInterface Class
+    7. CharacterBase Class also provides GetAttributeSet() return the AttributeSet pointer
+    8. Player State Class should also implements from IAbilitySystemInterface
+    9. Player State Class should also overrides two Getter functions
+
+#### - Replication Mode
+    1. Three different Replication Mode: 
+    (1) Full:
+        Use Case: Single Player
+        Description: Gameplay Effects are replicated to all clients
+    (2) Mixed: 
+        Use Case: Multiplayer, Player-Controlled
+        Description: Gameplay Effects are replicated to the owning client only, Gameplay Cues and Gameplay Tags replicated to all clients.
+    (3) Minimal:
+        Use Case: Multiplayer, AI-Controlled
+        Description: Gameplay Effects are not replicated. Gameplay Cues and Gameplay Tags replicated to all clients.
+    2. We use **Gameplay Effects** to **change attribute values**, cost damage or heal players.
+    3. We set Replication Mode to Mixed for AuraPlayerState and Minimal to AuraEnemy
+
+#### - Init Ability Actor Info
+    1. Ability System Component has Init Ability Actor Info, IAI provides the info like who owns this ASC
+    2. ASC might be owned by Actors or by Entities(e.g., Player State), so it has two variables: AActor (Owner Actor) and AActor (Avatar Actor)
+    3. For this project, the Enemy Characters are both Owner Actor and Avatar Actor, but for Player Controlled Character, the Avatar Actor should be the AuraCharacter - the Character we could see in the world, and the Owner Actor should be the PlayerState 
+    4. We initialize these two variables by ourself. 
+    5. Init Ability Actor Info must be done after possession ( the Controller has been set for the Pawn)
+    6. For **Player-Controlled Character**, if the ASC lives on the Pawn ( Which is not the case here but worth to mention), a good place to call Init Ability Info would be in the PossessedBy function on the Server, and for Client we use AcknowledgePossession
+    7. For **Player-Controller Character**, if the ASC lives on the PlayerState ( Which is our case here), a good place to call Init Ability Info would be in the PossessedBy function on the Server, but for Client, we use OnRep_PlayerState ( Rep Notify). OnRep_PlayerState guarantees that Server had initialized the Player State and replicates it to the Client then triggered the OnRep_PlayerState
+    8. For **AI-Controlled Character**, the ASC lives on the Pawn, We only need to be callled the Init Ability Actor Info at BeginPlay
+    9. In this project, AuraEnemy is Controlled by the AI, so the Owner Actor and Avatar Actor belongs to the same Actor, the AbilitySystemComponent should be InitAbilityActorInfo( InOwnerActor* , InAvatarActor*)
+    10. As for AuraCharacter, it is controlled by the PlayerController, in this case, the Owner Actor should be the Player State, and the Avatar Actor should be the AuraCharacter. 
+    11. AuraCharacter should override virtual void PossessedBy(AController* NewController) override for Server Communication, and also override virtual void OnRep_PlayerState() override;
+    12. AuraCharacter should GetPlayerState() form AAuraPlayerState Class, and at that point, when PlayerState is valid, should also assign AbilitySystemComponent and AttributeSet to it
+
+### **Section 3 :**
+#### - Attributes
+    1. All Atributes are floats, they exist within the Structure Called FGameplayAttributeData
+    2. The ideal place to change the Attributes are from **Gameplay Effect**
+    3. Because **Gameplay Effect** provides **Prediction**, the client doesn't need to wait for the server's permission to change a value. The value can change immediately client-side and the server is informed of the change. The Server can roll back changes that are invalid
+    4. Attributes actually consist of two values: a base value and a current value, the base value is the permanent value and the current value is the base value plus any temporary modifications caused by Gameplay Effect 
+
+#### - Health and Mana
+    1. All the values inside the AttributeSet are float and using FGameplayAttributeData
+    2. Most attributes are interactive with the Server, so always set to be UPROPERTY(ReplicatedUsing = OnRep_XXX), OnRep_XXX should expose as UFUNCTION() because it's the callback function
+    3. OnRep_XXX function could take zero or one argument, if take one, this must be the type of the FGameplayAttributeData
+    4. Inside this OnRep_XXX function we must notify the bookkeeper AttributeSet about the renewal value using GAMEPLAYATTRIBUTE_REPNOTIFY( UAuraAttributeSet, Health, OldHealth);
+    5. Another thing to notice is that in case for our attribute data could been registered, we have to override GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override; This is the function we must override if we want to replicate any variables
+    6. Inside the GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) we have to set how we would like it to be notified using DOREPLIFETIME_CONDITION_NOTIFY(UAuraAttributeSet, Health, COND_None, REPNOTIFY_Always) -> #include "Net/UnrealNetwork.h"
+
+#### - Attribute Accessors
+    1. Bacause now we haven't learned the Gameplay Effect, so We use the GAS specific macro gameplay attribute -> GAMEPLAYATTRIBUTE_PROPERTY_GETTER(UAuraAttributeSet, Health) under related FGameplayAttributeData value
+    2. Then copy from the official AttributeSet.h, put the ATTRIBUTE_ACCESSORS(ClassName, PropertyName) outside the Class
+    3. Then replace the GAMEPLAYATTRIBUTE_PROPERTY_GETTER()
+    4. Inside the Unreal Engine, we could use command showDebug AbilitySystem to check for our setup values
+
+#### - Effect Actor
+  1. Because now we haven't learned Gameplay Effect, so we will manually create an Effect Actor and change our attribute by that
+  2.  Basic USphereComponent and UStaticMeshComponent for this EffectActor Class
+  3.  Override Overlap functions from PrimitiveComponent.h
+  4. virtual void OnOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
+  5. Inside the BeginPlay() function, use Sphere->OnComponentBeginOverlap.AddDynamic(this, AAuraEffectActor::OnOverlap);
+  6. The same steps for EndOverlap(4 parameters)
+  7.  In OnOverlap we use some hacks to SetHealth from this Effect Actor Class but only for learning purpose
+  8.  Then we create BP_HealthPotion to test if OnOverlap took effects
+
+### **Section 4 :**
+#### - Game UI Architecture
+1. Widgets Class inherited from the **UUserWidget** Class
+2. The Widget must receive data so they know the correct values to depict
+3. View (Widgets) ------- Model (Data), how to coordinate Model to View?
+4. The middleman is the **Widget Controller**, the function for this one is to retrive data from the Model and pass it to the View, THIS CONTROLLER IS NOT THE PLAYER CONTROLLER
+5. **UAuraWidgetController ---------->UAuraUserWidget ------>AAuraHUD**
+
+#### - Aura User Widget and Widget Controller
+1. **UAuraUserWidget** inherited from **UUserWidget** and **UAuraWidgetController** inherited from **UObject**
+2. Our data flow will be one-way from UAuraUserWidget to uAuraWidgetController
+3. The UAuraUserWidget is going to know what the **UAuraWidgetController** is, so keep a TObjectPtr to **UObject**
+4. Then We will have **void WidgetControllerSet() as the UFUNCTION(BlueprintImplementableEvent)** from this we must set for the separate widgets
+5. We need TObjectPtr<UObject> WidgetController; as UPROPERTY(BlueprintReadOnly) and also void SetWidgetController(UObject* InWidgetController) as UFUNCTION(BlueprintCallable)
+6. AS for the **AuraWidgetController.h**, we need four TObjectPtr to APlayerController, APlayerState, UAbilitySystemComponent, and UAttributeSet
+
+#### - Globe Progress Bar
+1. Create UI folder inside the Blueprints folder and then make a ProgressBar folder nested inside
+2. Create an User Interface - Widget Blueprint named WBP_Globe_ProgressBar
+3. MI_HealthFlowing is the Material Instance
+4. We have to set the Size Box (Search it in the Search Palette), so we create SizeBox_Root, because we have to override it with some child class maybe, choose Fixed to Desired
+5. In case we want to assign it to the Child Class, we have to go to Graph
+6. Inside the Graph, we have Event Pre Construct, that is like the Tick or BeginPlay (for my understanding, might not be accurate) 
+7. Then we will set the BoxHeight and BoxWidth as the variable, because we want to set the size of SizeBox_Root, we could go back and check SizeBox_Root to Is Varaible, this way we could use the SizeBox_Root inside Graph
+8. We could also nest the nodes into the function, for this part we get the Update Box Size
+9. Then we need the Overlay_Root, the same steps followed above
+10. Then we need the Image_Background, the same steps followed above, but for the variable BackgroundBrush we need it set to Slate Brush
+11. Then we need ProgressBar_Globe, the same steps followed above, but we need to set its Style Property - Tint - Draw As to Image to get the full image
+12. Then we need Image_Glass, these are just layers to combine to get one widget out
+
+#### - Health Globe
+1. Now we have our base ProgressBar, now we need the actual instance
+2. We inherited from the WBP_Globe_ProgreeBar with User Interface - Widget Instance, and inside the newly created WBP_HealthBar, the only thing we need to change is the Progress Bar Fill Image, this is the efficient way to change one value from the child class and keep all the things the same
+3. Then go back to UI folder, we create one Overlay folder, then create WBP_Overlay instance from AuraUserWidget
+4. Overlay Widget is the overlay widget contains a bunch of little widgets inside of it
+5. Then inside we want to use the Canvas Panel, even though Canvas Panel is expensive, but here we want to have a look on how to design the whole panel
+6. Then we search for WBP Health Globe and drag that inside the Canvas Panel
+7. Then back to the StartUpMap and select Open Level Blueprint, and we want to add this WBP_Overlay to the screen, we link Event BeginPlay to the Create Widget Node ( This is not accurate, just keep it here), then select the Class to WBP Overlay, finally add Add to Viewport Node, and connect them altogether
+8. F11 could bring us to the fullsize mode
+
+#### - Aura HUD
+1. We don't have to destructure the Level Blueprint, instead we want a delegate
+2. Click the BP_AuraGameMode, for the HUD Class option, we want to create an new HUD Class
+3. Then inside the UI C++ Class folder, we create one new HUD class inherited from HUD
+4. Then we want a TObjectPtr to the UAuraUserWidget named OverlayWidget
+5. And we want a TSubclassOf<UAuraUserWidget> OverlayWidgetClass
+6. And the protected virtual void BeginPlay() ( Will be removed later)
+7. Then we want to create UUserWidget* Widget = CreateWidget<UUserWidget>(GetWorld(), OverlayWidgetClass); .....(Some code inside) Widget -> AddToViewport()
+8. Make a BP_AuraHUD inherited from AuraHUD, Set WBP_Overlay to the Overlay Widget Class, and Add it to the BP_AuraGameMode
+
+#### - Overlay Widget Controller
+1. We use a FWidgetControllerParams struct to store all four parameters inside AuraWidgetController.h
+2. Then we want to have a void SetWidgetControllerParams(const FWidgetControllerParams& WCParams) to set the parameters, just in case we could bundle the data
+3. Then we create a new Class Inherited from AuraWidgetController for the Overlay Widget Controller
+4. Do remember how does the data flow go: 
+   **MODEL ------------------>CONTROLLER--------------------------> View**
+   **UAuraWidgetController -----------UAuraUserWidget -------AAuraHUD**(concludes both)
+5. Then we go back to the AuraHUD class, because we've already had OverlayWidget and OverlayWidgetClass ( Because we want to set it up by CreateWidget, we must have the class of that Widget stored inside the HUD system)
+6. Here we want to create the UOverlayWidgetController* GetOverlayWidgetController(const FWidgetControllerParams& WCParams) as the **SINGLETON** design.
+7. Then we want to store the UOverlayWidgetController Pointer because we want to store the UOverlayWidgetController in this AuraHUD Class
+8. Inside the AAuraHUD::GetOverlayWidgetController function, if OverlayWidgetController is nullptr, we would like to create one by OverlayWidgetController = NewObject<UOverlayWidgetController>(this, OverlayWidgetControllerClass);
+9. Because NewObject should also receive the Class as the param, so we have to store the TSubclassOf UOverlayWidgetController naming OverlayWidgetControllerClass to the AuraHUD class.
+10. The reason why we use NewObject instead of CreateDefaultSubobject is because `CreateDefaultSubobject` can only be called inside a constructor, and the widget controller can't be built that early. It needs things that only exist at runtime, so it has to be made later with `NewObject`. A widget controller is runtime-only plumbing. It doesn't need to be saved, edited in the editor, or exist on the CDO.
+11. **`UPROPERTY()` on the `TObjectPtr`**: this is what stops the garbage collector from destroying the controller. A `UObject` created with `NewObject` and held only by a raw pointer that isn't a `UPROPERTY` can be garbage-collected, leaving you with a dangling pointer. The Outer alone doesn't keep it alive.
+12. **Rule of thumb:** use `CreateDefaultSubobject` in the constructor for parts the object always has from birth, like components. Use `NewObject` for `UObject`s you create on demand at runtime, especially ones that depend on runtime state or a class chosen in Blueprint.
+13. Then We want to **SetWidgetControllerParams(WCParams)** to this OverlayWidgetController in AuraWidgetController.h
+14. Then we want to contruct our widget controller, in order for us to construc it we need FWidgetControllerParams
+15. Here back in AuraHUD.h, we don't use BeginPlay() anymore, because we want to pass four params from FWidgetControllerParams, yet the BeginPlay() can not receive the params, so we create an InitOverlay(4 params) to create a widget and a widget controller
+16. First we have to check:
+checkf(OverlayWidgetClass, TEXT("Overlay Widget Class Uninitialized, please fill out BP_AuraHUD"));
+checkf(OverlayWidgetControllerClass, TEXT("Overlay Widget Controller Class uninitialized, please fill out BP_AuraHUD"));
+17. If both are valid, first we should create the UUserWidget* Widget = CreateWidget<UUserWidget>(GetWorld(), OverlayWidgetClass);
+18. Then we assign OverlayWidget = Cast<UAuraUserWidget>(Widget);
+19. Then we initialize the OverlayWidget to the related FWidgetControllerParams: 
+    const FWidgetControllerParams WidgetControllerParams(PC, PS, ASC, AS);
+    UOverlayWidgetController* WidgetController = GetOverlayWidgetController(WidgetControllerParams);
+     OverlayWidget->SetWidgetController(WidgetController);
+20. At last, we set Widget->AddToViewport();
+21. Then we have to decide where should we call the InitOverlay to make it initialize every parts in right place
+22. The correct place should be AuraCharacter, because inside the InitAbilityInfo() we have everything set for this controlled player at the last line (AttributeSet)
+23. 
+// Because on the server we have all clients' controller, but we only want to make sure the one we controller is valid
+// So we don't use check() here
+if (AAuraPlayerController* AuraPlayerController = Cast<AAuraPlayerController>(GetController())) {
+	if (AAuraHUD* AuraHUD = Cast<AAuraHUD>(AuraPlayerController->GetHUD()) ){
+		AuraHUD->InitOverlay(AuraPlayerController, AuraPlayerState, AbilitySystemComponent, AttributeSet);
+	};
+};
+
+24. Then go to Unreal Editor, inside the BP_AuraHUD we need to set the Overlay Widget Controller Class to OverlayWidgetController ( for now, because we haven't created the BP_OverlayWidgetController ) 
+
+#### - Broadcasting Initial Values
+1. AuraWidgetController has nothing to do with AuraPlayerController and it is inherited from UObject. Now the AuraWidgetController knows nothing about OverlayWidget, it only knows that it gets four parameters ; PlayerController, PlayerState, AbilitySystemComponent and AttributeSet
+2. For the AuraWidgetController we need a way to broadcast the initial values like Health and Mana
+3. So inside the AuraWidgetController header file, we need **virtual void BroadcastInitialValues()**;
+4. Because OverlayWidgetController inherited from UAuraWidgetController so it should override this function with the signature as **virtual void BroadcastInitialValues() override**;
+5. Also for this AuraWidgetController we need **DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnHealthChangedSignature, float, NewHelath);**
+6. Because we have **four initial values** waited to be broadcast, so we need four lines of that with small modifications
+7. Remember the modularity, for GAS, or for any other industries, component should only take care it own value. Here for this OverlayWidgetController( the MV**C**), we need a way to pass the data from the model, so we choose to use the **DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam** bundled from Epic Games
+8.
+Group 1 — Editor Details panel (pick ONE)
+| Specifier | Class defaults (BP) | Placed instance (level) |
+| --- | --- | --- |
+| EditAnywhere | edit | edit |
+| EditDefaultsOnly | edit | — |
+| EditInstanceOnly | — | edit |
+| VisibleAnywhere | see | see |
+| VisibleDefaultsOnly | see | — |
+| VisibleInstanceOnly | — | see |
+Group 2 — Blueprint graph access
+| Specifier | Meaning |
+| --- | --- |
+| BlueprintReadOnly | Blueprint can get it |
+| BlueprintReadWrite | Blueprint can get and set it |
+| BlueprintAssignable | Multicast delegates only: Blueprint can bind to it |
+Group 1 = Details panel. Group 2 = Blueprint nodes. They are independent, so combine one from each: `UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)`
+
+Group 3 — Networking
+| Specifier | Meaning |
+| --- | --- |
+| Replicated | Server sends the value to clients |
+| ReplicatedUsing = OnRep_Health | Same, and calls OnRep_Health() on clients when it arrives |
+Group 4 — Organisation & extras
+| Specifier | Meaning |
+| --- | --- |
+| Category = "GAS\|Attributes" | Groups it in Details panel / BP menus (\| = sub-category) |
+| meta = (AllowPrivateAccess = "true") | Lets Blueprint access a private C++ variable |
+| meta = (ClampMin = "0") | Limits the value typed in the editor |
+Special case — empty `UPROPERTY()`
+No editor or Blueprint access. Exists **only so the garbage collector tracks the pointer** and doesn't delete the object.
+
+| Specifier | Who writes the body? | Who calls it? | Direction |
+| --- | --- | --- | --- |
+| BlueprintCallable | C++ | Blueprint | Blueprint → C++ |
+| BlueprintImplementableEvent | Blueprint | C++ | C++ → Blueprint |
+9. Then we need to bind the delegates to the Blueprint so we need 
+```
+UPROPERTY(BlueprintAssignable, Category = "GAS|Attributes")
+FOnHealthChangedSignature OnHealthChanged;
+```
+The Signature means this is the Delegate Type, and OnHealthChanged is the delegate itself.
+
+10. Then inside the OverlayWidgetController::BroadcastInitialValues() we need to actually broadcast these initial values, and these values should come from AbilitySystem/AuraAttributeSet.h: 
+    ```
+    // No need to add Super::BroadcastInitialValues() because parent's function is empty
+    const UAuraAttributeSet* AuraAttributeSet = CastChecked<UAuraAttributeSet>(AttributeSet);
+    OnHealthChanged.Broadcast(AuraAttributeSet->GetHealth());
+    OnMaxHealthChanged.Broadcast(AuraAttributeSet->GetMaxHealth());
+    
+11.  Then where should we call this BroadcastInitialValues()? It must be called after the AbilitySystem and AttributeSet have already been set.
+12. So if we go back to the AuraHUD cpp file, inside the InitOverlay(4 params), only after the `OverlayWidget->SetWidgetController(WidgetController);`
+    we could WidgetController->BroadcastInitialValues();
+13. And also because this SetWidgetController is the **BlueprintImplementableEvent**, so the Blueprint should writes the body, so we should go back to the Unreal Editor
+14. Multiple widget controller set could be set to the same widget controller
+15. We want the WBP_Health_Globe and WBP_Mana_Globe have their own widget controller set to the overlay widget, see the Graph from WBP_Overlay first
+16. Then because Set Widget Controller will kick off each separate Widget, so let's go to WBP_Health_Globe and WBP_Mana_Globe to set the Widget Controller
+17. In case we could cast the WidgetController to OverlayWidgetController, we have to expose this OverlayWidgetController to the Unreal Engine using UCLASS(BlueprintType, Blueprintable), BlueprintType means we could use it as a type like casting, Blueprintable means we can make a blurprint based on this class
+18. Now We want to create BP_OverlayWidgetController inside the WidgetController folder, then assign it to the BP_AuraHUD
+19. Then because we have BP_OverlayWidgetController so we could use it in WBP_HealthGlobe Graph
+20. And also we want to change the percent of the ProgressBar, so we need to go back to the WBP_Globe_ProgressBar then create an new function named SetProgressBarPercent
+
+   ####  - Listening for Attribute Changes
+1. Now we want to be able to respond to when those attributes change, ability system component has a function for this
+2. We go back to our AuraWidgetController.h and add virtual void BindCallbacksToDependencies();
+3. Then go back to the OverlayWidgetController.h we want to override this function
+4. Then we need the callback functions for those attributes like Health and MaxHealth
+5. protected:
+    	void HealthChanged(const FOnAttributeChangeData& Data);
+    	void MaxHealthChanged(const FOnAttributeChangeData& Data);
+6. Because those attributes binds to Delegates, so their syntax must follow the same rule: they must receive the FOnAttributeChangeData& Data as the new Data. Remember to include the "GameplayEffectTypes.h"
+    DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnHealthChangedSignature, float, NewHelath);
+    DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMaxHealthChangedSignature, float, NewMaxHealth);
+7. Then inside the BindCallbacksToDependencies() we want to call those callbacks via Delegates
+    AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+    	AuraAttributeSet->GetHealthAttribute()).AddUObject(this, &UOverlayWidgetController::HealthChanged);
+    AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+    	AuraAttributeSet->GetMaxHealthAttribute()).AddUObject(this, &UOverlayWidgetController::MaxHealthChanged);
+8. Then we have to figure out what we want to do when the callbacks been called, inside those callbacks we want to broadcast the new Value:
+        e.g, OnHealthChanged.Broadcast(Data.NewValue);
+9. Then where should we put BindCallbacksToDependencies()? I think the data flow is from Widget to WidgetController so we must find inside the AuraUserWidget class:
+  my solution is: 
+    void UAuraUserWidget::SetWidgetController(UObject* InWidgetController)
+    {
+    	WidgetController = InWidgetController;
+    	UOverlayWidgetController* OverlayWidgetController = Cast<UOverlayWidgetController>(WidgetController);
+    	OverlayWidgetController->BindCallbacksToDependencies();
+    	WidgetControllerSet();
+    }
+10. But the Lecture choose inside AAuraHUD.h, AAuraHUD::GetOverlayWidgetController
+    after the OverlayWidgetController->SetWidgetControllerParams(WCParams); This should be the correct place, because AuraHUD is the assemble place when every part actually been initialized.
+And also remember each part doesn't know the other parts, they just need to be assembled together inside one component and to be used.
+
+### **Section 5**
+   #### - Gameplay Effects
+1. What is GE in general? A GE is an object of type. 
+2. UGameplayEffect changes Attributes and Gameplay Tags
+3. GE -> Data Only, don't subclass UGameplayEffect, **change attributes through Modifiers and Executions**
+4. Modifier Op: Add / Multiply / Divide / Override
+5. Magnitude Calculation Type: Scalable Float / Attribute Based / Custom Calculation Class (MMC : Modifier Magnitude Calculation) / Set by Caller
+6. Executions: Gameplay Effect Execution Calculation
+7. Duration Policy: Instant / Has Duration / Infinite
+8. GE could do lots of things, including Stacking, Add Gameplay Tags, Grant Abilities, etc.,
+9.  Normally we will create Gameplay Effect Spec to use, normally we don't create the child class out of the Gameplay Effects Class
+
+ #### - Effect Actor Improved
+1. Remember when we didn't use the Gameplay Effect instead using the AuraEffectActor, well, now we need to improve it
+2. So here we would like to remove the sphere and mesh part, because these two parts could be decided in Design Phrase (Blueprint), they are too specific
+3. Since we don't have a specific mesh or sphere, we don't need to call the OnOverlap or EndOverlap, so we should remove them as well
+4. Now inside the Constructor, we just want to be versatile, so we could SetRootComponent(CreateDefaultSubobject)<USceneComponent>("SceneRoot"); 
+5. Then we could just go back to the Unreal Engine, and manually set its Mesh to any Mesh we would like to choose, here we still choose Add Static Mesh then set to BP_PotionBottle
+6. Then also I want a Sphere Collision so Add Sphere Collision
+7. And also for the PotionMesh we want NoCollision
+8. For the Sphere we are fine with the default OverlaoAllDynamic
+9. And then we could add  On Component Begin Overlap (Sphere) inside the EventGraph, it's the Blueprint Implementation part, but as I've already knew that for the UE6, there won't be no Blueprints instead of Verse, so I think in this case we'd better stick to C++ to implement this On Component Begin Overlap, so here we should know how to add the Gameplay Effect to deal with this situation
+10. Back to our AuraEffectActor, we add TSubclassOf<UGameplayEffect> InstantGameplayEffectClass into the current Class, and also we would like UFUNCTION(BlueprintCallable)
+        void ApplyEffectToTarget(AActor* TargetActor, TSubclassOf<UGameplayEffect> GameplayEffectClass); because we want to expose this to the Unreal Editor so we use BlueprintCallable
+11. To choose use UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Actor) is really a matter of choice, and mostly it will be decided by your development team, you could implement IAbilitySystemInterface* ASCInterface = Cast<IAbilitySystemInterface>(Actor); if(ASCInterface) { ASCInterface-> GetAbilitySystemComponent(); } if every actor inside your game project will always use the AbilitySystemComponent
+12. Then we want to actually apply the Gameplay Effect inside the AAuraEffectActor::ApplyEffectToTarget(AActor* TargetActor, TSubclassof<UGameplayEffect> GameplayEffectClass) {//...}
+13. Once we got TargetASC, then we will have bunches of the ApplyGameplayEffectXXX, here we choose ApplyGameplayEffectSpecToSelf(), in case for passing the parameters inside the ApplyGameplayEffectSpecToSelf, we have to get the FGameplayEffectSpecHandle, in case to getting the FGameplayEffectSpecHandle we have to get the FGameplayEffectContextHandle, so we use a chain of functions to finally settle down the ApplyGameplayEffectSpecToSelf(*EffectSpecHandle.Data.Get());
+    
+#### - Instant Gameplay Effects
+1. We've already had ApplyEffectToTarget inside our AuraEffectActor Class, now we want to set our Gameplay Effect inside the Blueprint then call this function by the GE
+2. Inside the Unreal Editor, for the BP_HealthPotion, we could add Apply Effect to Target in the EventGraph then select BP_HealthPotion at the Component section and search for gameplay effect in the Detail Panel, we want to set the Instant Gameplay Effect Class to a specific Gameplay Effect Class
+3. We create a new folder named Potion inside the Actor folder, and we choose to put BP_HealthPotion along with GE_PotionHeal ( Still a Blueprint Class)
+4. For the GE_PotionHeal we want to set a bunch of the settings (See the GE_PotionHeal), especially for the Modifiers we would like to change AuraAttributeSet.Health, and the Modifier Op to be the Add(Base), I didn't choose Add(Final) because this Gameplay Effect doesn't involve complex effects combination
+5. Now if we go back to BP_HealthPotion, we need to expose the InstantGameplayEffectClass, because we want to link it to the Apply Effect to Target, so let's go back to the C++ code
+6. Prefer under-exposing rather than over-exposing as for using the BlueprintReadOnly or so
+7. Then back to the BP_HealthPotion, after linking each components together, don't forgot to Set the Instant Gameplay Effect Class to GE_PotionHeal
+    
+   ####  - Duration Gameplay Effects
+   1. We want to test how to use Has Duration in newly created GE_CrystalHeal
+   2. For that GE_CrystalHeal we set a bunch of properties along with Has Duration, then because we want to actually add one attribute to the gameplay effect that has a duration, so we need to go back to the C++ Code
+   3.  For the AuraEffectActor Class, we've already got one TSubclassOf<UGameplayEffect> InstantGameplayEffectClass, now we want to add the DurationGameplayEffectClass as well
+   4.  Then go back to Unreal Editor, we created BP_HealthCrystal and applied GE_HealthCrystal to it
+
+   #### - Periodic Gameplay Effects
+    1. Period only have effects when it set to Has Duration or Infinite
+    2. How to calculate the final value with the Period selected, the final value should be Modifier Magnitude Base Scalable Float Magnitude + (Duration Scalable Float Magnitude / Period), if Duration is 2 seconds, Period is 0.1 (10 times per seconds, 1 --> 0.1 ), and modifier float magnitude is 1.0, then the final value should be 1 + (2 / 0.1) + Base
+    3. But because the attribute binds to the delegates and they are registered with the ability system so if use this method to control the smooth transition of Health display is really bad
+    4. Execute Periodic Effect on Application controls if modifier float magnitude should be calculated at the first time or not. If unchecked: (2/ 0.1) + Base, it depends on whether you want this gameplay effect is applied instantly or do you want to wait for a whole period
+    
+   ####  - Effect Stacking
+1.  If we set to Has Duration then We could also set the Stacking
+2. If we choose Aggregate by Source, if we choose Stack Limit Count as 2, then From the Source we apply 2 gameplay effects to the Target, [Source Stack Stack], but now if we want to apply the third gameplay effect to the same Target from the same source, it will fail, because our setting is set to Aggregate by Source with limitation of 2. Each source keeps count for the stacks under this context
+3. If we choose Aggregate by Target, if we still choose Stack Limit Count as 2, then each target keeps count for the stacks under this context, that means even if we switch to different sources and try to apply the gameplay effects on the same target, it will fail if excessing Stack Limit Count
+4. But all these stack limit count will processed only once we start having ability system components as the source, we should start being able to test that out
+5. If we choose Never Refresh to Stack Period Reset Policy, then the duration won't reset, it might cost some lose when adding the value
+6. If we choose Remove Single Stack and Refresh Duration from Stack Expiration Policy, as long as we have spare crystals to collect our value will keep growing
+**7. Period 0.1 means the effect fires (ticks) every 0.1 seconds.**
+**8. Execute Periodic Effect on Application unchecked means there's no tick at time 0. The first tick is at 0.1s.**
+**9. Ticks happen at 0.1, 0.2, 0.3 … 1.0, which is 10 ticks × +1 = +10 Mana.**
+10. Think of it like this: no period = "you're stronger for a while"; with a period = "drink a potion slowly, sip by sip".
+11. 
